@@ -1,0 +1,16 @@
+{
+  "name": "Gestion Boutique – Nova Digital",
+  "short_name": "Ma Boutique",
+  "description": "Ventes, dépenses, dettes et stock de ta boutique, sans Internet.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14213d",
+  "theme_color": "#14213d",
+  "lang": "fr",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
