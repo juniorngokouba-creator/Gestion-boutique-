@@ -38,7 +38,7 @@ input,select,textarea{width:100%;font:inherit;padding:11px;border:1.5px solid va
 input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
 textarea{min-height:110px;font-size:12px}
 #ov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:20;display:none;align-items:flex-end}
-#sh{background:var(--bg);width:100%;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));max-width:640px;margin:auto}
+#sh{background:var(--bg);width:100%;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));max-width:640px;margin:0 auto}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:14px;z-index:30;display:none}
 .empty{text-align:center;color:var(--mut);padding:26px 10px}.note{font-size:13px;color:var(--mut);margin:6px 0 0}
 body.lock header,body.lock main,body.lock nav{display:none}
@@ -61,7 +61,7 @@ var TYPES=[ACHAT,RETRAIT,"Loyer","Transport","Électricité / eau","Salaire des 
 var CATS=["Alimentation","Boissons","Boucherie","Boulangerie","Cosmétiques / pommades","Parfums","Vêtements","Chaussures","Accessoires","Divers"];
 var UNITS=["pièce","kg","carton","litre","sachet","boîte","paquet","sac","portion","mètre"];
 var S;try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
-S=S||{p:[],v:[],d:[],t:[],q:[],o:{}};
+S=S||{p:[],v:[],d:[],t:[],q:[],r:[],o:{}};S.q=S.q||[];S.r=S.r||[];S.o=S.o||{};
 function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){toast("Impossible d’enregistrer sur cet appareil")}}
 function id(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
 function n(x){x=parseFloat(String(x).replace(",","."));return isNaN(x)?0:x}
@@ -73,32 +73,41 @@ var now=new Date(),M={m:now.getMonth(),y:now.getFullYear()},tab="home";
 function mk(){return M.y+"-"+("0"+(M.m+1)).slice(-2)}
 function inM(x){return x&&x.slice(0,7)===mk()}
 function prod(i){return S.p.filter(function(p){return p.id===i})[0]}
-function pu(v){var p=prod(v.pid);return v.prix!==""&&v.prix!=null?n(v.prix):(p?n(p.vente):0)}
+function pu(v){var p=prod(v.pid);return v.prix!==""&&v.prix!=null?n(v.prix):(v.pu!=null&&v.pu!==""?n(v.pu):(p?n(p.vente):0))}
 function tot(v){return n(v.qte)*pu(v)}
-function gainV(v){var p=prod(v.pid);return tot(v)-n(v.qte)*(p?n(p.achat):0)}
+function gainV(v){var p=prod(v.pid),c=v.cout!=null&&v.cout!==""?n(v.cout):(p?n(p.achat):0);return tot(v)-n(v.qte)*c}
+function freeze(){S.v.forEach(function(v){var p=prod(v.pid);if(!p)return;if(v.cout==null||v.cout==="")v.cout=n(p.achat);if(v.pu==null||v.pu==="")v.pu=n(p.vente)})}
 function sum(a,f){return a.reduce(function(s,x){return s+f(x)},0)}
 function dette(t){var pd=sum(S.q.filter(function(q){return q.did===t.id}),function(q){return n(q.montant)});var r=n(t.du)-pd;var late=t.promise&&t.promise<today();return{paid:pd,reste:r,st:r<=0?"Soldé":late?"À relancer !":"En attente"}}
-function stock(p){if(p.stock0===""||p.stock0==null)return null;var sold=sum(S.v.filter(function(v){return v.pid===p.id}),function(v){return n(v.qte)});return n(p.stock0)+n(p.recu)-sold}
-function low(p){var s=stock(p);return s!==null&&p.alerte!==""&&p.alerte!=null&&s<=n(p.alerte)}
+function stock(p){var rc=S.r.filter(function(r){return r.pid===p.id});
+ var has=(p.stock0!==""&&p.stock0!=null)||(p.recu!==""&&p.recu!=null)||rc.length>0;if(!has)return null;
+ var sold=sum(S.v.filter(function(v){return v.pid===p.id}),function(v){return n(v.qte)});
+ return n(p.stock0)+n(p.recu)+sum(rc,function(r){return n(r.qte)})-sold}
+function low(p){var s=stock(p);return s!==null&&(s<=0||(p.alerte!==""&&p.alerte!=null&&s<=n(p.alerte)))}
+function un(q,u){u=String(u==null?"":u);return Math.abs(q)>1&&u!=="kg"&&!/[sx]$/.test(u)?u+"s":u}
+function r2(x){return Math.round(x*100)/100}
 function tag(t){var c=t==="Soldé"||t==="OK"?"":t==="En attente"?"w":"b";return'<span class="tag '+c+'">'+t+'</span>'}
 
 /* ---------- vues ---------- */
+function stats(key){var vs=S.v.filter(function(v){return v.date&&v.date.slice(0,7)===key}),ds=S.d.filter(function(d){return d.date&&d.date.slice(0,7)===key});
+ var T=sum(vs,tot),G=sum(vs,gainV),cred=sum(vs.filter(function(v){return v.paye==="Non"}),tot),by=function(f){return sum(ds.filter(f),function(d){return n(d.montant)})};
+ return{vs:vs,T:T,G:G,cred:cred,paid:T-cred,ch:by(function(d){return d.type!==ACHAT&&d.type!==RETRAIT}),ach:by(function(d){return d.type===ACHAT}),ret:by(function(d){return d.type===RETRAIT}),rec:sum(S.q.filter(function(q){return q.date&&q.date.slice(0,7)===key}),function(q){return n(q.montant)})}}
+function firstKey(){var a=S.v.concat(S.d,S.q).map(function(x){return x.date}).filter(Boolean).concat(Object.keys(S.o).filter(function(k){return S.o[k]!=null&&S.o[k]!==""}).map(function(k){return k+"-01"})).sort();return a.length?a[0].slice(0,7):""}
+function prevKey(k){var y=+k.slice(0,4),m=+k.slice(5,7)-1;return m===0?(y-1)+"-12":y+"-"+("0"+m).slice(-2)}
+function opening(key,d){if(S.o[key]!=null&&S.o[key]!=="")return n(S.o[key]);var f=firstKey();if(!f||key<=f||(d||0)>240)return 0;var pk=prevKey(key),st=stats(pk);return opening(pk,(d||0)+1)+st.paid+st.rec-st.ch-st.ach-st.ret}
 function home(){
- var vs=S.v.filter(function(v){return inM(v.date)}),ds=S.d.filter(function(d){return inM(d.date)});
- var T=sum(vs,tot),G=sum(vs,gainV),cred=sum(vs.filter(function(v){return v.paye==="Non"}),tot),paid=T-cred;
- var by=function(f){return sum(ds.filter(f),function(d){return n(d.montant)})};
- var ch=by(function(d){return d.type!==ACHAT&&d.type!==RETRAIT}),ach=by(function(d){return d.type===ACHAT}),ret=by(function(d){return d.type===RETRAIT});
- var rec=sum(S.q.filter(function(q){return inM(q.date)}),function(q){return n(q.montant)});
- var B=G-ch,op=n(S.o[mk()]),cash=op+paid+rec-ch-ach-ret;
+ var key=mk(),st=stats(key),vs=st.vs,T=st.T,G=st.G,cred=st.cred,paid=st.paid,ch=st.ch,ach=st.ach,ret=st.ret,rec=st.rec;
+ var B=G-ch,op=opening(key),cash=op+paid+rec-ch-ach-ret,expl=S.o[key]!=null&&S.o[key]!=="";
  var du=sum(S.t,function(t){return Math.max(0,dette(t).reste)}),rel=S.t.filter(function(t){return dette(t).st==="À relancer !"}).length,rac=S.p.filter(low).length;
  var msg=B>0?"Bravo : ton commerce a gagné de l’argent ce mois-ci.":B===0?"Ton commerce est à zéro ce mois-ci : ni gain, ni perte.":"Attention : tes dépenses dépassent ton gain ce mois-ci.";
+ var lw=S.p.filter(low).slice(0,6),alr=lw.length?'<div class="card"><h3>À racheter bientôt</h3>'+lw.map(function(p){var q=stock(p);return'<div class="row"><div class="l"><div class="t">'+esc(p.nom)+'</div></div><div class="r">'+r2(q)+" "+esc(un(q,p.unite))+'<div class="s">'+(q<=0?"Rupture":"Stock bas")+'</div></div></div>'}).join("")+'</div>':"";
  var cats={};vs.forEach(function(v){var p=prod(v.pid);if(!p)return;var c=cats[p.cat]=cats[p.cat]||{v:0,g:0};c.v+=tot(v);c.g+=gainV(v)});
  var ck=Object.keys(cats).sort(function(a,b){return cats[b].g-cats[a].g});
  return'<div class="card"><h3>Mon bénéfice de '+MOIS[M.m]+'</h3><div class="big '+(B<0?"neg":"pos")+'">'+fm(B)+'</div><p class="note">'+msg+'</p></div>'
  +'<div class="card grid"><div><div class="k">Mes ventes</div><div class="v">'+fm(T)+'</div></div><div><div class="k">Mon gain sur produits</div><div class="v">'+fm(G)+'</div></div><div><div class="k">Ventes payées</div><div class="v">'+fm(paid)+'</div></div><div><div class="k">Ventes à crédit</div><div class="v">'+fm(cred)+'</div></div><div><div class="k">Mes dépenses</div><div class="v">'+fm(ch)+'</div></div><div><div class="k">Retraits perso</div><div class="v">'+fm(ret)+'</div></div></div>'
- +'<div class="card"><h3>Argent que j’ai en main (estimation)</h3><div class="big">'+fm(cash)+'</div><label for="op">Argent au début du mois (caisse + Mobile Money)</label><input id="op" type="number" inputmode="decimal" value="'+(S.o[mk()]!=null?S.o[mk()]:"")+'" placeholder="0"><p class="note">Début + ventes payées + paiements de dettes − dépenses − achats − retraits. Compare avec ta vraie caisse.</p></div>'
+ +'<div class="card"><h3>Argent que j’ai en main (estimation)</h3><div class="big">'+fm(cash)+'</div><label for="op">Argent au début du mois (caisse + Mobile Money)</label><input id="op" type="number" inputmode="decimal" value="'+(expl?S.o[key]:"")+'" placeholder="'+(expl?"0":r2(op))+'">'+(!expl&&op!==0?'<p class="note">Repris automatiquement de la fin du mois précédent. Corrige-le avec ta vraie caisse si besoin.</p>':"")+'<p class="note">Début + ventes payées + paiements de dettes − dépenses − achats − retraits. Compare avec ta vraie caisse.</p></div>'
  +'<div class="card grid"><div><div class="k">Clients me doivent</div><div class="v">'+fm(du)+'</div></div><div><div class="k">À relancer</div><div class="v '+(rel?"neg":"")+'">'+rel+'</div></div><div><div class="k">Produits à racheter</div><div class="v '+(rac?"neg":"")+'">'+rac+'</div></div></div>'
- +'<div class="card"><h3>Mes résultats par catégorie</h3>'+(ck.length?ck.map(function(c){return'<div class="row"><div class="l"><div class="t">'+esc(c)+'</div><div class="s">Ventes '+fm(cats[c].v)+'</div></div><div class="r">'+fm(cats[c].g)+(G?'<div class="s">'+Math.round(cats[c].g/G*100)+" % du gain</div>":"")+'</div></div>'}).join(""):'<div class="empty">Aucune vente ce mois-ci.</div>')+'</div>'}
+ +alr+'<div class="card"><h3>Mes résultats par catégorie</h3>'+(ck.length?ck.map(function(c){return'<div class="row"><div class="l"><div class="t">'+esc(c)+'</div><div class="s">Ventes '+fm(cats[c].v)+'</div></div><div class="r">'+fm(cats[c].g)+(G?'<div class="s">'+Math.round(cats[c].g/G*100)+" % du gain</div>":"")+'</div></div>'}).join(""):'<div class="empty">Aucune vente ce mois-ci.</div>')+'</div>'}
 
 var F={a:"",b:""};
 function inR(d){if(F.a||F.b)return !!d&&(!F.a||d>=F.a)&&(!F.b||d<=F.b);return inM(d)}
@@ -129,25 +138,34 @@ function dettes(){
  return'<h2>Mes dettes clients</h2><button class="btn" data-add="t">+ Nouveau client qui doit</button><div class="card">'+(S.t.length?S.t.map(function(t){var d=dette(t);return'<div class="row" data-ed="t:'+t.id+'"><div class="l"><div class="t">'+esc(t.nom)+'</div><div class="s">'+tag(d.st)+(t.promise?" · promis le "+t.promise.split("-").reverse().join("/"):"")+'</div></div><div class="r">'+fm(Math.max(0,d.reste))+'<div class="s">sur '+fm(n(t.du))+'</div>'+(d.reste>0?'<button class="btn s sm" data-pay="'+t.id+'">Paiement</button>':"")+'</div></div>'}).join(""):'<div class="empty">Aucune dette. Quand un client prend à crédit, ajoute-le ici.</div>')+'</div>'}
 
 function produits(){
- return'<h2>Mes produits</h2><button class="btn" data-add="p">+ Nouveau produit</button><div class="card">'+(S.p.length?S.p.map(function(p){var s=stock(p);return'<div class="row" data-ed="p:'+p.id+'"><div class="l"><div class="t">'+esc(p.nom)+'</div><div class="s">'+esc(p.cat)+" · achat "+fm(n(p.achat))+" · vente "+fm(n(p.vente))+" / "+esc(p.unite)+'</div></div><div class="r">'+(s!==null?s+" "+esc(p.unite)+'<div class="s">'+tag(low(p)?"Racheter !":"OK")+"</div>":'<div class="s">gain '+fm(n(p.vente)-n(p.achat))+"</div>")+'</div></div>'}).join(""):'<div class="empty">Écris tes produits une seule fois. Ils apparaîtront ensuite dans la liste des ventes.</div>')+'</div>'}
+ var tr=S.p.filter(function(p){return stock(p)!==null}),val=sum(tr,function(p){return Math.max(0,stock(p))*n(p.achat)}),rac=S.p.filter(low).length;
+ var ps=S.p.slice().sort(function(x,y){return(low(y)?1:0)-(low(x)?1:0)});
+ var h='<h2>Mes produits</h2><button class="btn" data-add="p">+ Nouveau produit</button><div class="card grid"><div><div class="k">Valeur du stock (au coût)</div><div class="v">'+fm(val)+'</div></div><div><div class="k">Produits à racheter</div><div class="v '+(rac?"neg":"")+'">'+rac+'</div></div></div><div class="card">';
+ if(!ps.length)h+='<div class="empty">Écris tes produits une seule fois. Ils apparaîtront ensuite dans la liste des ventes.</div>';
+ ps.forEach(function(p){var s=stock(p);h+='<div class="row" data-ed="p:'+p.id+'"><div class="l"><div class="t">'+esc(p.nom)+'</div><div class="s">'+esc(p.cat)+" · coût "+fm(n(p.achat))+" · vente "+fm(n(p.vente))+" / "+esc(p.unite)+'</div></div><div class="r">'+(s!==null?'<div style="font-size:18px">'+r2(s)+" "+esc(un(s,p.unite))+'</div>'+tag(s<=0?"Rupture":low(p)?"Racheter !":"OK"):'<div class="s">Stock non suivi</div><div class="s">gain '+fm(n(p.vente)-n(p.achat))+'</div>')+'<button class="btn s sm" data-rc="'+p.id+'">+ Stock</button></div></div>'});
+ h+='</div>';
+ var rs=S.r.slice().sort(function(x,y){return y.date<x.date?-1:y.date>x.date?1:0}).slice(0,6);
+ if(rs.length){h+='<div class="card"><h3>Dernières entrées de stock</h3>';rs.forEach(function(r){var p=prod(r.pid);h+='<div class="row" data-ed="r:'+r.id+'"><div class="l"><div class="t">'+esc(p?p.nom:"Produit supprimé")+'</div><div class="s">'+fd(r.date)+(r.note?" · "+esc(r.note):"")+'</div></div><div class="r">'+(n(r.qte)>0?"+":"")+r2(n(r.qte))+" "+esc(p?un(n(r.qte),p.unite):"")+'</div></div>'});h+='</div>'}
+ return h+'<p class="note">Le stock se met à jour à chaque vente. Quand tu reçois de la marchandise, appuie sur « + Stock » (un nombre négatif sert pour une casse ou une perte). Changer un prix ou un coût ne modifie pas les ventes déjà enregistrées.</p>'}
 
-var C={nom:"Carton de poulet",prix:36000,u:20,perte:5,nb:2,marge:40};
+var C={nom:"Carton de poulet",prix:36000,frais:0,u:20,perte:5,nb:2,marge:40};
 function outils(){
- var net=C.u*(1-C.perte/100),cout=net>0?C.prix/net:0,pv=cout*(1+C.marge/100);
+ var net=C.u*(1-C.perte/100),cout=net>0?(C.prix+C.frais)/net:0,pv=cout*(1+C.marge/100);
  function f(k,l){return'<label>'+l+'</label><input data-c="'+k+'" '+(k==="nom"?'':'type="number" inputmode="decimal" ')+'value="'+esc(C[k])+'">'}
- return'<h2>Convertisseur</h2><div class="card"><p class="note" style="margin:0 0 4px">Tu achètes en carton ou en sac, tu vends au kilo ou à la pièce ? Remplace l’exemple.</p>'+f("nom","Ce que j’achète")+f("prix","Prix payé pour UN achat (FCFA)")+f("u","Unités de vente dedans (kilos, pièces…)")+f("perte","Pertes : déchets, fonte, casse (%)")+f("nb","Nombre d’achats reçus")+f("marge","Gain voulu en plus (%)")+'</div><div class="card" id="cres">'+cres()+'</div>'
- +'<h2>Sauvegarde</h2><div class="card"><p class="note" style="margin:0 0 8px">Tes données sont dans ce téléphone. Copie-les régulièrement et garde-les dans un message ou une note.</p><button class="btn s" data-bk="copy">Copier ma sauvegarde</button><label for="bk">Restaurer : colle ici une sauvegarde</label><textarea id="bk" placeholder="Colle ta sauvegarde ici"></textarea><button class="btn s" style="margin-top:10px" data-bk="load">Restaurer</button></div>'}
-function cres(){var net=C.u*(1-C.perte/100),cout=net>0?C.prix/net:0,pv=cout*(1+C.marge/100);
- return'<h3>'+esc(C.nom)+'</h3><div class="row"><span>Unités vendables par achat</span><b>'+Math.round(net*100)/100+'</b></div><div class="row"><span>Coût réel par unité</span><b>'+fm(cout)+'</b></div><div class="row"><span>Prix de vente conseillé</span><b class="pos">'+fm(pv)+'</b></div><div class="row"><span>Gain par unité</span><b>'+fm(pv-cout)+'</b></div><div class="row"><span>Stock reçu (à noter en réassort)</span><b>'+Math.round(C.nb*net*100)/100+'</b></div><div class="row"><span>Coût total de ces achats</span><b>'+fm(C.nb*C.prix)+'</b></div>'}
+ return'<h2>Convertisseur</h2><div class="card"><p class="note" style="margin:0 0 4px">Tu achètes en carton ou en sac, tu vends au kilo ou à la pièce ? Remplace l’exemple.</p>'+f("nom","Ce que j’achète")+f("prix","Prix payé au fournisseur pour UN achat (FCFA)")+f("frais","Frais de cet achat : transport, chargement, taxes… (FCFA)")+f("u","Unités de vente dedans (kilos, pièces…)")+f("perte","Pertes : déchets, fonte, casse (%)")+f("nb","Nombre d’achats reçus")+f("marge","Gain voulu en plus (%)")+'</div><div class="card" id="cres">'+cres()+'</div>'
+ +'<h2>Sauvegarde</h2><div class="card"><p class="note" style="margin:0 0 8px">Tes données sont dans ce téléphone. Copie-les régulièrement et garde-les dans un message ou une note.</p><button class="btn s" data-bk="share">Envoyer ma sauvegarde (WhatsApp, Notes…)</button><button class="btn s" data-bk="copy">Copier ma sauvegarde</button><label for="bk">Restaurer : colle ici une sauvegarde</label><textarea id="bk" placeholder="Colle ta sauvegarde ici"></textarea><button class="btn s" style="margin-top:10px" data-bk="load">Restaurer</button></div>'}
+function cres(){var net=C.u*(1-C.perte/100),cout=net>0?(C.prix+C.frais)/net:0,pv=cout*(1+C.marge/100);
+ return'<h3>'+esc(C.nom)+'</h3><div class="row"><span>Unités vendables par achat</span><b>'+Math.round(net*100)/100+'</b></div><div class="row"><span>Coût réel par unité</span><b>'+fm(cout)+'</b></div><div class="row"><span>Prix de vente conseillé</span><b class="pos">'+fm(pv)+'</b></div><div class="row"><span>Gain par unité</span><b>'+fm(pv-cout)+'</b></div><div class="row"><span>Stock reçu (à noter en réassort)</span><b>'+Math.round(C.nb*net*100)/100+'</b></div><div class="row"><span>Coût d’achat d’UN achat (prix + frais)</span><b>'+fm(C.prix+C.frais)+'</b></div><div class="row"><span>Coût total de ces achats</span><b>'+fm(C.nb*(C.prix+C.frais))+'</b></div>'}
 
 var TABS=[["home","Bilan",home],["v","Ventes",ventes],["d","Dépenses",depenses],["t","Dettes",dettes],["p","Produits",produits],["o","Outils",outils]];
 function render(){var cur=TABS.filter(function(t){return t[0]===tab})[0];$("#v").innerHTML=cur[2]();$("#nv").innerHTML=TABS.map(function(t){return'<button data-tab="'+t[0]+'" class="'+(t[0]===tab?"on":"")+'">'+t[1]+'</button>'}).join("")}
 
 /* ---------- formulaires ---------- */
 var SP={
- p:{t:"produit",f:[["cat","Catégorie","sel",function(){return CATS.map(function(c){return[c,c]})}],["nom","Nom du produit","text"],["unite","Unité de vente (pièce, kg, carton…)","unit"],["achat","Prix d’achat par unité","num"],["vente","Prix de vente par unité","num"],["stock0","Stock au départ (facultatif)","num"],["recu","Reçu en plus / réassort (facultatif)","num"],["alerte","Alerte : racheter quand il reste (facultatif)","num"]],req:["nom","vente"],def:{cat:"Divers",unite:"pièce",recu:""}},
- v:{t:"vente",f:[["date","Date","date"],["pid","Produit","sel",function(){return S.p.map(function(p){return[p.id,p.nom+" ("+p.unite+")"]})}],["qte","Quantité (2,5 possible)","num"],["prix","Prix négocié (seulement si différent)","num"],["paye","Le client a payé ?","sel",function(){return[["Oui","Oui"],["Non","Non"]]}]],req:["pid","qte"],def:{paye:"Oui",prix:""}},
- d:{t:"dépense",f:[["date","Date","date"],["type","Type de dépense","sel",function(){return TYPES.map(function(c){return[c,c]})}],["montant","Montant (FCFA)","num"],["note","Note (facultatif)","text"]],req:["montant"],def:{type:"Transport"}},
+ r:{t:"entrée de stock",fem:1,f:[["date","Date","date"],["pid","Produit","sel",function(){return S.p.map(function(p){return[p.id,p.nom+" ("+p.unite+")"]})}],["qte","Quantité reçue (négative pour casse, perte, don)","num"],["note","Note (facultatif)","text"]],req:["pid","qte"],def:{}},
+ p:{t:"produit",f:[["cat","Catégorie","sel",function(){return CATS.map(function(c){return[c,c]})}],["nom","Nom du produit","text"],["unite","Unité de vente (pièce, kg, carton…)","unit"],["achat","Coût d’achat par unité (prix + transport…)","num"],["vente","Prix de vente par unité","num"],["stock0","Stock au départ (facultatif)","num"],["recu","Reçu en plus / réassort (facultatif)","num"],["alerte","Alerte : racheter quand il reste (facultatif)","num"]],req:["nom","vente"],def:{cat:"Divers",unite:"pièce",recu:""}},
+ v:{t:"vente",fem:1,f:[["date","Date","date"],["_q","Chercher un produit","text"],["pid","Produit","sel",function(){return S.p.map(function(p){return[p.id,p.nom+" ("+p.unite+")"]})}],["qte","Quantité (2,5 possible)","num"],["prix","Prix négocié (seulement si différent)","num"],["paye","Le client a payé ?","sel",function(){return[["Oui","Oui"],["Non","Non"]]}],["cl","Nom du client (obligatoire si à crédit)","text"],["pr","Date de paiement promise (facultatif)","date"]],req:["pid","qte"],def:{paye:"Oui",prix:""}},
+ d:{t:"dépense",fem:1,f:[["date","Date","date"],["type","Type de dépense","sel",function(){return TYPES.map(function(c){return[c,c]})}],["montant","Montant (FCFA)","num"],["note","Note (facultatif)","text"]],req:["montant"],def:{type:"Transport"}},
  t:{t:"client",f:[["nom","Nom du client","text"],["tel","Téléphone","text"],["du","Montant dû (FCFA)","num"],["promise","Date de paiement promise","date"]],req:["nom","du"],def:{promise:""}},
  q:{t:"paiement",f:[["did","Client","sel",function(){return S.t.map(function(t){return[t.id,t.nom+" (reste "+fm(dette(t).reste)+")"]})}],["date","Date du paiement","date"],["montant","Montant reçu (FCFA)","num"]],req:["did","montant"],def:{}}
 };
@@ -155,22 +173,34 @@ function openSheet(h){$("#sh").innerHTML=h;$("#ov").style.display="flex"}
 function closeSheet(){$("#ov").style.display="none"}
 function form(k,rec,isNew,preset){
  var sp=SP[k],vals=Object.assign({date:today()},sp.def,preset||{},rec||{});
- var h='<h2>'+(isNew?"Nouveau ":"Modifier ")+sp.t+'</h2><datalist id="ul">'+UNITS.map(function(u){return'<option value="'+u+'">'}).join("")+'</datalist>';
- sp.f.forEach(function(f){var val=vals[f[0]]==null?"":vals[f[0]],i="f_"+f[0];h+='<label for="'+i+'">'+f[1]+'</label>';
+ var h='<h2>'+(isNew?(sp.fem?"Nouvelle ":"Nouveau "):"Modifier ")+sp.t+'</h2><datalist id="ul">'+UNITS.map(function(u){return'<option value="'+u+'">'}).join("")+'</datalist>';
+ sp.f.forEach(function(f){var val=vals[f[0]]==null?"":vals[f[0]],i="f_"+f[0];h+='<label id="l_'+f[0]+'" for="'+i+'">'+f[1]+'</label>';
   if(f[2]==="sel")h+='<select id="'+i+'">'+f[3]().map(function(o){return'<option value="'+esc(o[0])+'"'+(o[0]===val?" selected":"")+'>'+esc(o[1])+'</option>'}).join("")+'</select>';
   else if(f[2]==="unit"){var inL=val===""||UNITS.indexOf(val)>=0;h+='<select id="'+i+'">'+UNITS.map(function(u){return'<option value="'+u+'"'+(u===val?" selected":"")+'>'+u+'</option>'}).join("")+'<option value="__o"'+(inL?"":" selected")+'>Autre (écrire)…</option></select><input id="'+i+'_o" type="text" placeholder="Écris ton unité" value="'+(inL?"":esc(val))+'" style="margin-top:8px;display:'+(inL?"none":"block")+'">'}
   else h+='<input id="'+i+'" '+(f[2]==="num"?'type="number" inputmode="decimal" step="any"':f[2]==="date"?'type="date"':'type="text"')+' value="'+esc(val)+'">'});
- h+='<button class="btn" style="margin-top:16px" id="ok">Enregistrer</button>'+(isNew?"":'<button class="btn s" id="del">Supprimer</button>')+'<button class="btn s" id="no">Annuler</button>';
+ h+=(k==="v"?'<div class="note" id="sk" style="font-weight:600"></div>':"")+'<button class="btn" style="margin-top:16px" id="ok">Enregistrer</button>'+(isNew?"":'<button class="btn s" id="del">Supprimer</button>')+'<button class="btn s" id="no">Annuler</button>';
  openSheet(h);
  var us=$("#f_unite");if(us)us.onchange=function(){$("#f_unite_o").style.display=this.value==="__o"?"block":"none"};
+ if(k==="v"){var upd=function(){var p=prod($("#f_pid").value),m=$("#sk");if(!p){m.textContent="";return}var st=stock(p);if(st===null){m.textContent="Stock non suivi pour ce produit.";m.style.color="";return}
+  var a=st+(rec&&rec.pid===p.id?n(rec.qte):0),q=n($("#f_qte").value);m.textContent=(q>a?"Attention : tu vends plus que ton stock. ":"")+"Stock disponible : "+r2(a)+" "+un(a,p.unite);m.style.color=q>a?"var(--bad)":""};
+  $("#f_pid").onchange=upd;$("#f_qte").oninput=upd;upd();
+  var sq=$("#f__q");if(S.p.length<=8){sq.style.display="none";$("#l__q").style.display="none"}else sq.oninput=function(){var q=this.value.toLowerCase(),cur=$("#f_pid").value,L=S.p.filter(function(p){return !q||p.nom.toLowerCase().indexOf(q)>=0});if(!L.length)L=S.p;$("#f_pid").innerHTML=L.map(function(p){return'<option value="'+esc(p.id)+'"'+(p.id===cur?" selected":"")+'>'+esc(p.nom)+" ("+esc(p.unite)+")</option>"}).join("");upd()};
+  var tg=function(){var on=$("#f_paye").value==="Non";["cl","pr"].forEach(function(x){$("#l_"+x).style.display=on?"block":"none";$("#f_"+x).style.display=on?"block":"none"})};$("#f_paye").onchange=tg;tg()}
  $("#no").onclick=closeSheet;
- $("#ok").onclick=function(){var r=rec||{id:id()};var bad=false;sp.f.forEach(function(f){var v=$("#f_"+f[0]).value.trim();if(f[2]==="unit"&&v==="__o"){v=$("#f_"+f[0]+"_o").value.trim();if(!v)bad=true}r[f[0]]=v});
+ $("#ok").onclick=function(){var r=rec?Object.assign({},rec):{id:id()},oldPid=rec?rec.pid:null;var bad=false;sp.f.forEach(function(f){if(f[0].charAt(0)==="_")return;var v=$("#f_"+f[0]).value.trim();if(f[2]==="unit"&&v==="__o"){v=$("#f_"+f[0]+"_o").value.trim();if(!v)bad=true}r[f[0]]=v});
   if(bad){toast("Écris l’unité");return}
   for(var i=0;i<sp.req.length;i++){if(r[sp.req[i]]===""){toast("Remplis : "+sp.f.filter(function(f){return f[0]===sp.req[i]})[0][1].split(" (")[0]);return}}
-  if(isNew)S[k].push(r);save();closeSheet();render();toast("Enregistré")};
+  if(k==="v"){var pr=prod(r.pid);if(pr&&(isNew||oldPid!==r.pid||r.cout==null||r.cout==="")){r.cout=n(pr.achat);r.pu=n(pr.vente)}
+   if(r.paye==="Non"&&!r.cl&&(isNew||S.t.some(function(t){return t.vid===r.id}))){toast("Écris le nom du client");return}}
+  if(isNew)S[k].push(r);else Object.assign(rec,r);
+  if(k==="v")syncDette(r);
+  save();closeSheet();render();toast("Enregistré")};
  if(!isNew)$("#del").onclick=function(){var b=this;if(!b.dataset.c){b.dataset.c=1;b.textContent="Appuie encore pour confirmer";b.className="btn d";return}
-  S[k]=S[k].filter(function(x){return x.id!==rec.id});if(k==="t")S.q=S.q.filter(function(q){return q.did!==rec.id});save();closeSheet();render();toast("Supprimé")}
+  S[k]=S[k].filter(function(x){return x.id!==rec.id});if(k==="v"){var dd=S.t.filter(function(t){return t.vid===rec.id})[0];if(dd&&!S.q.some(function(q){return q.did===dd.id}))S.t=S.t.filter(function(t){return t!==dd})}if(k==="t")S.q=S.q.filter(function(q){return q.did!==rec.id});save();closeSheet();render();toast("Supprimé")}
 }
+function syncDette(r){var d=S.t.filter(function(t){return t.vid===r.id})[0];
+ if(r.paye==="Non"){if(d){d.du=tot(r);if(r.cl)d.nom=r.cl;if(r.pr)d.promise=r.pr}else if(r.cl)S.t.push({id:id(),nom:r.cl,tel:"",du:tot(r),promise:r.pr||"",vid:r.id})}
+ else if(d&&!S.q.some(function(q){return q.did===d.id}))S.t=S.t.filter(function(t){return t!==d})}
 function add(k){if(k==="v"&&!S.p.length){toast("Ajoute d’abord un produit");tab="p";render();return}form(k,null,true)}
 
 /* ---------- événements ---------- */
@@ -178,10 +208,12 @@ document.addEventListener("click",function(e){var t=e.target,b;
  if(b=t.closest("[data-tab]")){tab=b.dataset.tab;render();window.scrollTo(0,0);return}
  if(b=t.closest("[data-fr]")){if(b.dataset.fr==="today")F={a:today(),b:today()};else F={a:"",b:""};render();return}
  if(b=t.closest("[data-add]")){add(b.dataset.add);return}
+ if(b=t.closest("[data-rc]")){e.stopPropagation();form("r",null,true,{pid:b.dataset.rc});return}
  if(b=t.closest("[data-pay]")){e.stopPropagation();form("q",null,true,{did:b.dataset.pay});return}
  if(b=t.closest("[data-ed]")){var p=b.dataset.ed.split(":");form(p[0],S[p[0]].filter(function(x){return x.id===p[1]})[0],false);return}
- if(b=t.closest("[data-bk]")){if(b.dataset.bk==="copy"){var s=JSON.stringify(S),ta=$("#bk");ta.value=s;ta.select();try{navigator.clipboard.writeText(s).then(function(){toast("Sauvegarde copiée")},function(){toast("Texte sélectionné : copie-le à la main")})}catch(x){toast("Texte sélectionné : copie-le à la main")}}
-  else{try{var o=JSON.parse($("#bk").value);if(!o||!o.p||!o.v||!o.d||!o.t)throw 0;S=o;S.q=S.q||[];S.o=S.o||{};save();render();toast("Données restaurées")}catch(x){toast("Sauvegarde invalide")}}}
+ if(b=t.closest("[data-bk]")){if(b.dataset.bk==="share"){var sv=JSON.stringify(S);if(navigator.share)navigator.share({title:"Sauvegarde Gestion Boutique",text:sv}).catch(function(){});else{var t2=$("#bk");t2.value=sv;t2.select();toast("Copie le texte sélectionné")}}
+  else if(b.dataset.bk==="copy"){var s=JSON.stringify(S),ta=$("#bk");ta.value=s;ta.select();try{navigator.clipboard.writeText(s).then(function(){toast("Sauvegarde copiée")},function(){toast("Texte sélectionné : copie-le à la main")})}catch(x){toast("Texte sélectionné : copie-le à la main")}}
+  else{try{var o=JSON.parse($("#bk").value);if(!o||!o.p||!o.v||!o.d||!o.t)throw 0;S=o;S.q=S.q||[];S.r=S.r||[];S.o=S.o||{};freeze();save();render();toast("Données restaurées")}catch(x){toast("Sauvegarde invalide")}}}
 });
 document.addEventListener("input",function(e){var t=e.target;
  if(t.id==="op"){S.o[mk()]=t.value===""?null:n(t.value);save()}
@@ -196,7 +228,7 @@ var LIC=["9e0ff967134291ca5dcfd94e","771becf950710a463c42989e","eb0e2d3d347f4a9e
 function lic(){try{return LIC.indexOf(localStorage.getItem("nova_lic"))>=0}catch(e){return false}}
 function norm(c){c=c.toUpperCase().replace(/[^A-Z0-9]/g,"");return c.indexOf("NOVA")===0?c.slice(4):c}
 function hx(s){return crypto.subtle.digest("SHA-256",new TextEncoder().encode(SALT+s)).then(function(b){return Array.from(new Uint8Array(b)).map(function(x){return("0"+x.toString(16)).slice(-2)}).join("").slice(0,24)})}
-function start(){document.body.classList.remove("lock");render()}
+function start(){document.body.classList.remove("lock");freeze();save();render()}
 function tryCode(){var e=$("#ge");e.textContent="";if(!(window.crypto&&crypto.subtle)){e.textContent="Ouvre l’application depuis son lien sécurisé (https).";return}
  hx(norm($("#gc").value)).then(function(h){if(LIC.indexOf(h)>=0){try{localStorage.setItem("nova_lic",h)}catch(x){}start()}else e.textContent="Code incorrect. Vérifie et réessaie."})}
 $("#gb").onclick=tryCode;$("#gc").onkeydown=function(e){if(e.key==="Enter")tryCode()};
